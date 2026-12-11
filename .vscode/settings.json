@@ -1,0 +1,14 @@
+{
+  // Tailwind CSS 4 uses rules like @theme and @custom-variant in globals.css,
+  // which VS Code's own CSS checker doesn't know: don't warn about them
+  "css.lint.unknownAtRules": "ignore",
+  // ESLint for the frontend: it has its own config in frontend/eslint.config.mjs
+  "eslint.workingDirectories": ["frontend"],
+  // build output made by Next.js: not code to read or edit, so hide it
+  "files.exclude": {
+    "**/.next": true
+  },
+  "search.exclude": {
+    "**/.next": true
+  }
+}
