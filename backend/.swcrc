@@ -1,0 +1,12 @@
+{
+  "$schema": "https://swc.rs/schema.json",
+  "sourceMaps": false,
+  "jsc": {
+    "parser": { "syntax": "ecmascript", "decorators": true, "decoratorsBeforeExport": true },
+    "transform": { "legacyDecorator": true },
+    "target": "es2023",
+    "keepClassNames": true
+  },
+  "module": { "type": "es6", "resolveFully": true },
+  "minify": false
+}
