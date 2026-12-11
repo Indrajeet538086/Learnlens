@@ -1,0 +1,162 @@
+# Runs the whole app on one machine:  docker compose up -d --build
+# Then open http://localhost
+# For more traffic, run more copies:   docker compose up -d --scale backend=3 --scale worker=4
+
+# a fixed project name, so containers, volumes and the network (edtech_default) are the same whatever the folder is called
+name: edtech
+
+x-backend-env: &backend-env
+  NODE_ENV: ${ENVIRONMENT:-development}
+  PORT: "8000"
+  DATABASE_URL: postgresql://edtech:${POSTGRES_PASSWORD}@postgres:5432/learnlens
+  REDIS_URL: redis://redis:6379
+  JWT_SECRET: ${JWT_SECRET}
+  FRONTEND_ORIGIN: ${PUBLIC_URL:-http://localhost}
+  S3_ENDPOINT: http://storage:8333
+  S3_PUBLIC_ENDPOINT: ${PUBLIC_STORAGE_URL:-http://localhost:8333}
+  S3_ACCESS_KEY: ${STORAGE_USER}
+  S3_SECRET_KEY: ${STORAGE_PASSWORD}
+  S3_BUCKET: edtech-videos
+  GROQ_API_KEY: ${GROQ_API_KEY}
+  GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+  GROQ_VISION_MODEL: ${GROQ_VISION_MODEL:-qwen/qwen3.8-27b}
+  GROQ_LIGHT_MODEL: ${GROQ_LIGHT_MODEL:-openai/gpt-oss-20b}
+  GROQ_WHISPER_MODEL: ${GROQ_WHISPER_MODEL:-whisper-large-v3-turbo}
+  YOUTUBE_API_KEY: ${YOUTUBE_API_KEY}
+  AI_PARTS_PER_USER_PER_DAY: ${AI_PARTS_PER_USER_PER_DAY:-12}
+  AI_PARTS_PER_IP_PER_DAY: ${AI_PARTS_PER_IP_PER_DAY:-24}
+  AI_PARTS_PER_DAY_ALL_USERS: ${AI_PARTS_PER_DAY_ALL_USERS:-120}
+  AI_PAUSE_MINUTES: ${AI_PAUSE_MINUTES:-5}
+  UPLOADS_PER_USER_PER_DAY: ${UPLOADS_PER_USER_PER_DAY:-2}
+  UPLOADS_PER_DAY_ALL_USERS: ${UPLOADS_PER_DAY_ALL_USERS:-15}
+  LOGIN_FAILS_BEFORE_LOCK: ${LOGIN_FAILS_BEFORE_LOCK:-10}
+  # the sign up code is sent by email: on your computer to the "mailpit" container, in production to a real service
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  MAIL_FROM: ${MAIL_FROM:-LearnLens <no-reply@learnlens.local>}
+  MAIL_REPLY_TO: ${MAIL_REPLY_TO:-LearnLens (do not reply) <noreply@learnlens.invalid>}
+  REGISTRATIONS_PER_IP_PER_DAY: ${REGISTRATIONS_PER_IP_PER_DAY:-20}
+  # the security check on the sign up and log in pages (Cloudflare Turnstile); empty = Cloudflare's test keys (fine on your own computer)
+  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: edtech
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: learnlens
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edtech"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  # Catches every email the app sends, so you can try sign up on your own computer without a mail service.
+  # Open http://localhost:8025 to read the emails (the 6-digit code is in them). Nothing is delivered anywhere.
+  # Only runs when COMPOSE_PROFILES=mail-catcher is in .env (see .env.example); production uses a real SMTP service instead.
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["mail-catcher"]
+    ports:
+      - "127.0.0.1:8025:8025" # the page with the emails, only reachable from this computer
+    restart: unless-stopped
+
+  # S3 compatible file storage for videos and slide pictures (SeaweedFS).
+  # In production you can remove it and point S3_* settings at AWS S3 or Cloudflare R2.
+  # storage/start.sh gives the storage our access key and secret from .env.
+  storage:
+    image: chrislusf/seaweedfs:latest
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      STORAGE_USER: ${STORAGE_USER}
+      STORAGE_PASSWORD: ${STORAGE_PASSWORD}
+    ports:
+      - "8333:8333" # the browser loads videos from here through signed links
+    volumes:
+      - storage_data:/data
+      - ./storage/start.sh:/start.sh:ro
+    restart: unless-stopped
+
+  # applies database migrations (Prisma), then exits
+  migrate:
+    image: learnlens-backend
+    command: npx prisma migrate deploy
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # NestJS API server
+  backend:
+    build: ./backend
+    image: learnlens-backend # built once, also used by migrate and worker
+    environment: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      storage:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:8000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      retries: 3
+    restart: unless-stopped
+
+  # background worker: transcript, board pictures, slides and quizzes, one quarter at a time
+  worker:
+    image: learnlens-backend
+    command: node dist/worker.js
+    environment: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      storage:
+        condition: service_started
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      # the whole folder, so edits to nginx.conf are seen after "nginx -s reload"
+      - ./nginx:/etc/nginx/conf.d:ro
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  storage_data:
