@@ -107,7 +107,7 @@ learner stops in part 2  ─► parts 3 and 4 are never processed (no AI tokens 
 | Transcript           | YouTube's captions (in the language actually spoken), or **Groq Whisper** speech-to-text for uploads, one quarter at a time    |
 | Board pictures       | **ffmpeg** takes a picture every few seconds and keeps only the ones where the board changed                                   |
 | What's on the board  | **Groq vision model**, 3 pictures per request                                                                                  |
-| Topics, slides, quiz | **Groq LLM** (gpt-oss-120b) with a strict JSON schema; questions are checked (4 options, a valid answer) before they are saved |
+| Topics, slides, quiz | **Groq LLM** (gpt-oss-120b) with a strict JSON schema; questions come only from the lecture and are checked before they are saved: 4 options, a valid answer, an AI quality rating of 5/10 or more, a quote that is really in the transcript, and no repeat of another quarter's question (asked again up to 3 times) |
 | Report summary       | a smaller, cheaper model (gpt-oss-20b), reused instead of paid for again on refresh                                            |
 | Recommendations      | YouTube searches planned from your history, profile and quiz mistakes (at most 7 per page, cached 6 hours in Redis)            |
 
