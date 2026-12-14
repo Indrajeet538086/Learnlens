@@ -1,0 +1,208 @@
+// Database tables. After changing this file run:
+//   npx prisma migrate dev --name what-changed     (creates a migration)
+//   npx prisma generate                            (updates the TypeScript client)
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  settings     Json     @default("{}") // theme, playback and focus monitor settings
+  academicProfile Json? // level, field, subjects and goal from the "about your studies" form (null = not filled in yet)
+  role         String   @default("user") // "user" or "admin" (admins are made with scripts/make-admin.sh)
+  createdAt    DateTime @default(now())
+
+  // Email check at sign up. A new account can't log in until its owner types the 6-digit code we emailed.
+  emailKey          String    @unique // the email with +tags and Gmail dots removed: one inbox can't make many accounts
+  emailVerifiedAt   DateTime? // null = not verified yet (the account is deleted after 24 hours)
+  verifyCodeHash    String? // only a hash of the code is stored
+  verifyCodeExpires DateTime?
+  verifyAttempts    Int       @default(0) // wrong tries for the current code
+  verifyCodeSentAt  DateTime? // when the last code was sent (a new one only after a minute)
+
+  uploads   Video[]
+  library   LibraryItem[]
+  history   WatchHistory[]
+  saved     SavedVideo[]
+  attempts  QuizAttempt[]
+  attention AttentionLog[]
+  reports   Report[]
+
+  @@index([emailVerifiedAt, createdAt]) // finds old unverified accounts to delete
+}
+
+// Videos the user watched, newest first on the History page. Used for recommendations.
+model WatchHistory {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videoId   String
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  watchedAt DateTime @default(now())
+
+  @@unique([userId, videoId])
+  @@index([userId, watchedAt])
+}
+
+// "Watch later": YouTube videos the user saved from the home page or search
+model SavedVideo {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  youtubeId String
+  title     String
+  channel   String
+  thumbnail String
+  duration  Int
+  savedAt   DateTime @default(now())
+
+  @@unique([userId, youtubeId])
+}
+
+// One row per lecture. A YouTube video is shared by every user who adds it; uploads are private.
+model Video {
+  id         String   @id @default(uuid())
+  ownerId    String?
+  owner      User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  source     String // "upload" or "youtube"
+  youtubeId  String?  @unique
+  title      String
+  channel    String?
+  storageKey String?
+  duration   Float    @default(0)
+  status     String   @default("preparing") // preparing, ready, failed
+  error      String?
+  createdAt  DateTime @default(now())
+
+  parts      VideoPart[]
+  transcript TranscriptSegment[]
+  slides     Slide[]
+  questions  Question[]
+  library    LibraryItem[]
+  history    WatchHistory[]
+  attempts   QuizAttempt[]
+  attention  AttentionLog[]
+  reports    Report[]
+}
+
+// Every video is split into 4 quarters. Each quarter gets its transcript, slides and quiz
+// while the learner is watching, one quarter ahead of them.
+model VideoPart {
+  id      Int     @id @default(autoincrement())
+  videoId String
+  video   Video   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  number  Int // 1 to 4
+  status  String  @default("waiting") // waiting, queued, working, ready, failed
+  error   String?
+  topics  Json    @default("[]") // [{ name, summary }]
+
+  @@unique([videoId, number])
+}
+
+model TranscriptSegment {
+  id      Int    @id @default(autoincrement())
+  videoId String
+  video   Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  start   Float
+  end     Float
+  text    String
+
+  @@index([videoId, start])
+}
+
+model Slide {
+  id        Int     @id @default(autoincrement())
+  videoId   String
+  video     Video   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  part      Int
+  position  Int
+  title     String
+  bullets   Json
+  startTime Float
+  imageKey  String?
+
+  @@index([videoId])
+}
+
+model Question {
+  id           Int    @id @default(autoincrement())
+  videoId      String
+  video        Video  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  part         Int
+  topic        String
+  text         String
+  options      Json
+  correctIndex Int
+  explanation  String
+
+  @@index([videoId, part])
+}
+
+// A user's copy of a video: notes and where they stopped watching
+model LibraryItem {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videoId      String
+  video        Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  notes        String   @default("")
+  lastPosition Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, videoId])
+}
+
+model QuizAttempt {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videoId   String
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  part      Int
+  score     Int
+  total     Int
+  answers   Json // { "questionId": chosenIndex }
+  createdAt DateTime @default(now())
+
+  @@unique([userId, videoId, part])
+}
+
+// "the learner was sleepy for 4 seconds around 05:12": summaries only, never camera pictures
+model AttentionLog {
+  id        Int      @id @default(autoincrement())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videoId   String
+  video     Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  videoTime Float
+  state     String
+  seconds   Float
+  createdAt DateTime @default(now())
+
+  @@index([userId, videoId])
+}
+
+model Report {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  videoId     String
+  video       Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  quizzesDone Int
+  data        Json
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, videoId])
+}
