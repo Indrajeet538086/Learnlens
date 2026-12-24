@@ -48,9 +48,9 @@ describe("disposable email services", () => {
 describe("can the domain receive email", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  function makeError(code) {
+  function makeError(code: string) {
     const error = new Error(code);
-    error.code = code;
+    (error as { code?: string }).code = code;
     return error;
   }
 

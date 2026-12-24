@@ -6,8 +6,6 @@ import {
   Post,
   Req,
   Res,
-  Dependencies,
-  Bind,
 } from "@nestjs/common";
 import { CurrentUser, Public } from "@nestjs/authentication";
 import { Throttle } from "@nestjs/throttler";
@@ -20,25 +18,28 @@ import {
   verifyEmailSchema,
 } from "./auth.schemas.js";
 import { config, emailsAreCaught } from "../config.js";
-import { AuthService } from "./auth.service.js";
+import { AuthService, getCookie } from "./auth.service.js";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type {
+  LoginBody,
+  RegisterBody,
+  ResendCodeBody,
+  SwitchBody,
+  VerifyEmailBody,
+} from "./auth.schemas.js";
+import type { AppUser } from "./auth.types.js";
 
-function getCookie(request, name) {
-  if (!request.cookies) return undefined;
-  return request.cookies[name];
-}
-
-@Dependencies(AuthService)
 @Controller("auth")
 export class AuthController {
-  constructor(auth) {
-    this.auth = auth;
-  }
+  constructor(private readonly auth: AuthService) {}
 
   // returns { user: null } for a visitor, never a 401
-  @Bind(Req(), Res({ passthrough: true }))
   @Public()
   @Get("session")
-  async session(request, reply) {
+  async session(
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     const result = await this.auth.sessionUser(
       getCookie(request, "access_token"),
       getCookie(request, "refresh_token"),
@@ -64,97 +65,108 @@ export class AuthController {
   }
 
   // creates the account and emails a code, login happens after the code
-  @Bind(Body({ schema: registerSchema }), Req())
   @Public()
   @Post("register")
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  register(body, request) {
+  register(
+    @Body({ schema: registerSchema }) body: RegisterBody,
+    @Req() request: FastifyRequest,
+  ) {
     return this.auth.register(body, request.ip);
   }
 
   // the code from the email was typed: log the user in
-  @Bind(Body({ schema: verifyEmailSchema }), Req(), Res({ passthrough: true }))
   @Public()
   @Post("verify-email")
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  async verifyEmail(body, request, reply) {
+  async verifyEmail(
+    @Body({ schema: verifyEmailSchema }) body: VerifyEmailBody,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     const user = await this.auth.verifyEmail(body.email, body.code);
     await this.auth.startSession(request, reply, user.id);
     return user;
   }
 
-  @Bind(Body({ schema: resendCodeSchema }))
   @Public()
   @Post("resend-code")
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  resendCode(body) {
+  resendCode(@Body({ schema: resendCodeSchema }) body: ResendCodeBody) {
     return this.auth.resendCode(body.email);
   }
 
-  @Bind(Body({ schema: loginSchema }), Req(), Res({ passthrough: true }))
   @Public()
   @Post("login")
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  async login(body, request, reply) {
+  async login(
+    @Body({ schema: loginSchema }) body: LoginBody,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     const user = await this.auth.login(body, request.ip);
     await this.auth.startSession(request, reply, user.id);
     return user;
   }
 
   // gets a new pair of tokens
-  @Bind(Req(), Res({ passthrough: true }))
   @Public()
   @Post("refresh")
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  async refresh(request, reply) {
+  async refresh(
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     const userId = await this.auth.refresh(getCookie(request, "refresh_token"));
     await this.auth.startSession(request, reply, userId);
     return { ok: true };
   }
 
   // the accounts logged in on this device (empty for a visitor)
-  @Bind(Req())
   @Public()
   @Get("accounts")
-  async accounts(request) {
+  async accounts(@Req() request: FastifyRequest) {
     return { accounts: await this.auth.accountList(request) };
   }
 
   // changes to another account that is logged in on this device
-  @Bind(Body({ schema: switchSchema }), Req(), Res({ passthrough: true }))
   @Public()
   @Post("switch")
   @HttpCode(200)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  switchAccount(body, request, reply) {
+  switchAccount(
+    @Body({ schema: switchSchema }) body: SwitchBody,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     return this.auth.switchAccount(request, reply, body.id);
   }
 
   // logs out the account in use, another account on this device takes over
-  @Bind(Req(), Res({ passthrough: true }))
   @Public()
   @Post("logout")
   @HttpCode(200)
-  logout(request, reply) {
+  logout(
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     return this.auth.logout(request, reply);
   }
 
   // logs out every account on this device
-  @Bind(Res({ passthrough: true }))
   @Public()
   @Post("logout-all")
   @HttpCode(200)
-  logoutAll(reply) {
+  logoutAll(@Res({ passthrough: true }) reply: FastifyReply) {
     return this.auth.logoutAll(reply);
   }
 
-  @Bind(CurrentUser())
   @Get("me")
-  me(user) {
+  me(@CurrentUser() user: AppUser) {
     return user;
   }
 }

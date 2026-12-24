@@ -66,16 +66,16 @@ const DISPOSABLE_DOMAINS = [
   "emltmp.com",
 ];
 
-export function emailDomain(email) {
+export function emailDomain(email: string) {
   return email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 }
 
-export function isDisposable(email) {
+export function isDisposable(email: string) {
   return DISPOSABLE_DOMAINS.includes(emailDomain(email));
 }
 
 // same key for asha+1@gmail.com, a.s.h.a@gmail.com and asha@gmail.com
-export function emailKey(email) {
+export function emailKey(email: string) {
   const lower = email.toLowerCase();
   let name = lower.slice(0, lower.lastIndexOf("@"));
   let domain = emailDomain(lower);
@@ -89,7 +89,7 @@ export function emailKey(email) {
 }
 
 // checks MX records, then the A record. If the dns check fails we allow the sign up.
-export async function domainCanReceiveMail(domain) {
+export async function domainCanReceiveMail(domain: string) {
   try {
     const list = await dns.resolveMx(domain);
     // a single "." server means the domain never receives email
@@ -98,14 +98,17 @@ export async function domainCanReceiveMail(domain) {
     }
     return false;
   } catch (error) {
-    if (error.code === "ENODATA") {
+    if ((error as { code?: string }).code === "ENODATA") {
       try {
         const list2 = await dns.resolve4(domain);
         return list2.length > 0;
       } catch (err) {
-        return err.code !== "ENOTFOUND" && err.code !== "ENODATA";
+        return (
+          (err as { code?: string }).code !== "ENOTFOUND" &&
+          (err as { code?: string }).code !== "ENODATA"
+        );
       }
     }
-    return error.code !== "ENOTFOUND";
+    return (error as { code?: string }).code !== "ENOTFOUND";
   }
 }

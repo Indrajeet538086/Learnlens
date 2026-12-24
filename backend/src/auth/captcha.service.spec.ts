@@ -8,8 +8,10 @@ describe("captcha service", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   // a fake fetch that always answers with this data
-  function fakeFetch(data) {
-    return vi.fn(async () => new Response(JSON.stringify(data)));
+  function fakeFetch(data: unknown) {
+    return vi.fn<(url: string, options: RequestInit) => Promise<Response>>(
+      async () => new Response(JSON.stringify(data)),
+    );
   }
 
   it("a check Cloudflare accepts passes, and Cloudflare gets our secret, the token and the address", async () => {
@@ -23,7 +25,7 @@ describe("captcha service", () => {
 
     const call = mockFetch.mock.calls[0];
     const url = call[0];
-    const body = call[1].body;
+    const body = call[1].body as URLSearchParams;
     expect(url).toBe(
       "https://challenges.cloudflare.com/turnstile/v0/siteverify",
     );

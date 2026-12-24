@@ -9,12 +9,12 @@ import { config } from "../config.js";
 // checks the security check token with Cloudflare Turnstile
 @Injectable()
 export class CaptchaService {
-  logger = new Logger(CaptchaService.name);
+  private readonly logger = new Logger(CaptchaService.name);
 
-  async verify(token, ip) {
+  async verify(token: string, ip: string) {
     if (!token) return false;
 
-    let answer;
+    let answer: { success?: boolean };
     try {
       const response = await fetch(
         "https://challenges.cloudflare.com/turnstile/v0/siteverify",
@@ -28,9 +28,11 @@ export class CaptchaService {
           signal: AbortSignal.timeout(5000),
         },
       );
-      answer = await response.json();
+      answer = (await response.json()) as { success?: boolean };
     } catch (error) {
-      this.logger.error(`could not check the captcha: ${error.message}`);
+      this.logger.error(
+        `could not check the captcha: ${(error as Error).message}`,
+      );
       throw new ServiceUnavailableException(
         "We couldn't check that you are human right now. Please try again in a moment.",
       );

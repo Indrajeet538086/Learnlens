@@ -1,4 +1,4 @@
-import { Injectable, Dependencies } from "@nestjs/common";
+import { Injectable, type ExecutionContext } from "@nestjs/common";
 import {
   AuthenticationError,
   AuthenticationProvider,
@@ -7,20 +7,23 @@ import {
 
 import { PrismaService } from "../common/prisma.service.js";
 import { AuthService } from "./auth.service.js";
+import type { FastifyRequest } from "fastify";
+import type { AppUser } from "./auth.types.js";
 
 // finds the logged in user from the access token cookie or the Bearer header
-@Dependencies(AuthService, PrismaService, AuthenticationRegistry)
 @Injectable()
-export class CookieTokenProvider extends AuthenticationProvider {
-  constructor(auth, prisma, registry) {
+export class CookieTokenProvider extends AuthenticationProvider<AppUser> {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly prisma: PrismaService,
+    registry: AuthenticationRegistry,
+  ) {
     super();
-    this.auth = auth;
-    this.prisma = prisma;
     registry.registerProvider(this);
   }
 
-  async authenticate(context) {
-    const request = context.switchToHttp().getRequest();
+  async authenticate(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest<FastifyRequest>();
     const token = this.findToken(context, request);
     if (!token) {
       return null;
@@ -54,7 +57,7 @@ export class CookieTokenProvider extends AuthenticationProvider {
     };
   }
 
-  findToken(context, request) {
+  findToken(context: ExecutionContext, request: FastifyRequest) {
     if (request.cookies && request.cookies.access_token) {
       return request.cookies.access_token;
     }

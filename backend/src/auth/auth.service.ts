@@ -9,7 +9,6 @@ import {
   Injectable,
   Logger,
   UnauthorizedException,
-  Dependencies,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { PasswordHasher } from "@nestjs/authentication";
@@ -26,6 +25,10 @@ import {
   emailKey,
   isDisposable,
 } from "./email-rules.js";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { User } from "../generated/prisma/client.js";
+import type { LoginBody, RegisterBody } from "./auth.schemas.js";
+import type { AppUser } from "./auth.types.js";
 
 const ACCESS_MINUTES = 15;
 const REFRESH_DAYS = 7;
@@ -41,30 +44,26 @@ const MAIL_RETRY_MS = 2000; // wait before the next try (2 s, then 4 s)
 
 const MAX_ACCOUNTS = 5; // accounts that can be logged in on one device
 
+// an account logged in on this device and its refresh token
+type SavedAccount = { id: string; token: string };
+
 const CAPTCHA_MESSAGE =
   "Please wait for the security check to finish and try again.";
 
-@Dependencies(
-  PrismaService,
-  JwtService,
-  PasswordHasher,
-  MailService,
-  CaptchaService,
-)
 @Injectable()
 export class AuthService {
-  logger = new Logger(AuthService.name);
+  private readonly logger = new Logger(AuthService.name);
 
-  constructor(prisma, jwt, passwordHasher, mail, captcha) {
-    this.prisma = prisma;
-    this.jwt = jwt;
-    this.passwordHasher = passwordHasher;
-    this.mail = mail;
-    this.captcha = captcha;
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly passwordHasher: PasswordHasher,
+    private readonly mail: MailService,
+    private readonly captcha: CaptchaService,
+  ) {}
 
   // creates the account, it can only be used after the emailed code is typed
-  async register(body, ip) {
+  async register(body: RegisterBody, ip: string) {
     // captcha first, so bots don't use up the limits of real people
     if (!(await this.captcha.verify(body.captcha, ip))) {
       throw new BadRequestException(CAPTCHA_MESSAGE);
@@ -101,7 +100,7 @@ export class AuthService {
     }
 
     const passwordHash = await this.passwordHasher.hash(body.password);
-    let user;
+    let user: User;
     try {
       if (existing) {
         // an unfinished sign up is taken over by the new one
@@ -121,7 +120,7 @@ export class AuthService {
       }
     } catch (error) {
       // P2002 = unique rule broken (two sign ups at the same time)
-      if (error.code === "P2002") {
+      if ((error as { code?: string }).code === "P2002") {
         throw new ConflictException("This email is already registered");
       }
       throw error;
@@ -132,7 +131,7 @@ export class AuthService {
   }
 
   // limits new accounts per day from one ip
-  async checkIpLimit(ip) {
+  async checkIpLimit(ip: string) {
     const day = new Date().toISOString().slice(0, 10);
     const key = `register-ip:${ip}:${day}`;
     const count = await redis.incr(key);
@@ -146,7 +145,7 @@ export class AuthService {
   }
 
   // emails a new 6 digit code, returns false if it was too soon or over the limit
-  async sendCode(user) {
+  async sendCode(user: User) {
     let sentAt = 0;
     if (user.verifyCodeSentAt) sentAt = user.verifyCodeSentAt.getTime();
     if (Date.now() - sentAt < RESEND_SECONDS * 1000) return false;
@@ -173,14 +172,14 @@ export class AuthService {
   }
 
   // sends the code email, tries again if the mail server fails. Never throws.
-  async sendInBackground(user, code) {
+  async sendInBackground(user: User, code: string) {
     for (let attempt = 1; attempt <= MAIL_TRIES; attempt++) {
       try {
         await this.mail.sendVerificationCode(user.email, user.name, code);
         return;
       } catch (error) {
         this.logger.warn(
-          `email to ${user.email} failed (try ${attempt} of ${MAIL_TRIES}): ${error.message}`,
+          `email to ${user.email} failed (try ${attempt} of ${MAIL_TRIES}): ${(error as Error).message}`,
         );
         if (attempt < MAIL_TRIES) await wait(MAIL_RETRY_MS * attempt);
       }
@@ -193,7 +192,7 @@ export class AuthService {
       .catch(function () {});
   }
 
-  async verifyEmail(email, code) {
+  async verifyEmail(email: string, code: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!user || user.emailVerifiedAt || !user.verifyCodeHash) {
       throw new BadRequestException(
@@ -235,13 +234,13 @@ export class AuthService {
   }
 
   // same answer whether or not the email has an account, so nobody can find who is registered
-  async resendCode(email) {
+  async resendCode(email: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (user && !user.emailVerifiedAt) await this.sendCode(user);
     return { ok: true };
   }
 
-  async login(body, ip) {
+  async login(body: LoginBody, ip: string) {
     // captcha first, before the lock and password check
     if (!(await this.captcha.verify(body.captcha, ip))) {
       throw new BadRequestException(CAPTCHA_MESSAGE);
@@ -249,7 +248,7 @@ export class AuthService {
 
     // lock the account after too many wrong passwords
     const failKey = `login-fail:${body.email}`;
-    let fails = await redis.get(failKey);
+    let fails: string | number | null = await redis.get(failKey);
     if (fails === null || fails === undefined) fails = 0;
     if (Number(fails) >= config.LOGIN_FAILS_BEFORE_LOCK) {
       throw new HttpException(
@@ -263,7 +262,7 @@ export class AuthService {
     });
 
     // verify also runs for an unknown email, so both cases look the same
-    let hash;
+    let hash: string | undefined;
     if (user) hash = user.passwordHash;
     const valid = await this.passwordHasher.verify(body.password, hash);
     if (!valid || !user) {
@@ -277,7 +276,7 @@ export class AuthService {
     if (!user.emailVerifiedAt) {
       try {
         await this.sendCode(user);
-      } catch (error) {
+      } catch {
         // ignore, the message below is the same
       }
       throw new ForbiddenException(
@@ -287,7 +286,7 @@ export class AuthService {
     return publicUser(user);
   }
 
-  async refresh(refreshToken) {
+  async refresh(refreshToken: string | undefined) {
     const userId = await this.readToken(refreshToken, "refresh");
     let user = null;
     if (userId) {
@@ -303,7 +302,10 @@ export class AuthService {
   }
 
   // returns { user } or { user: null }, never a 401. A good refresh token renews the login.
-  async sessionUser(accessToken, refreshToken) {
+  async sessionUser(
+    accessToken: string | undefined,
+    refreshToken: string | undefined,
+  ) {
     let userId = await this.readToken(accessToken, "access");
     const renewed = !userId;
     if (!userId) userId = await this.readToken(refreshToken, "refresh");
@@ -324,24 +326,35 @@ export class AuthService {
   }
 
   // returns the user id in a valid token of this kind, or null
-  async readToken(token, kind) {
+  async readToken(
+    token: string | undefined,
+    kind: "access" | "refresh",
+  ): Promise<string | null> {
     if (!token) return null;
     try {
       const claims = await this.jwt.verifyAsync(token);
       if (claims.type === kind) return claims.sub;
       return null;
-    } catch (error) {
+    } catch {
       return null; // bad signature or expired
     }
   }
 
   // logs the user in on this device. The other accounts already logged in here stay in the list.
-  async startSession(request, reply, userId) {
+  async startSession(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    userId: string,
+  ) {
     const saved = await this.savedAccounts(request);
     await this.setLoginCookies(reply, userId, saved);
   }
 
-  async setLoginCookies(reply, userId, saved) {
+  async setLoginCookies(
+    reply: FastifyReply,
+    userId: string,
+    saved: SavedAccount[],
+  ) {
     const access = await this.jwt.signAsync(
       { sub: userId, type: "access" },
       { expiresIn: `${ACCESS_MINUTES}m` },
@@ -376,7 +389,7 @@ export class AuthService {
   }
 
   // the "accounts" cookie keeps the refresh token of every account logged in on this device
-  writeSavedAccounts(reply, list) {
+  writeSavedAccounts(reply: FastifyReply, list: SavedAccount[]) {
     if (list.length === 0) {
       reply.clearCookie("accounts", { path: "/api/auth" });
       return;
@@ -395,19 +408,19 @@ export class AuthService {
   }
 
   // the accounts logged in on this device: [{ id, token }], only tokens that still work
-  async savedAccounts(request) {
+  async savedAccounts(request: FastifyRequest) {
     const cookie = getCookie(request, "accounts");
     if (!cookie) return [];
 
     let tokens;
     try {
       tokens = JSON.parse(Buffer.from(cookie, "base64url").toString());
-    } catch (error) {
+    } catch {
       return [];
     }
     if (!Array.isArray(tokens)) return [];
 
-    const list = [];
+    const list: SavedAccount[] = [];
     for (const token of tokens) {
       if (list.length >= MAX_ACCOUNTS) break;
       const id = await this.readToken(token, "refresh");
@@ -423,7 +436,7 @@ export class AuthService {
   }
 
   // name and email of the accounts on this device, for the "switch account" list
-  async accountList(request) {
+  async accountList(request: FastifyRequest) {
     const saved = await this.savedAccounts(request);
     const ids = [];
     for (const item of saved) ids.push(item.id);
@@ -444,7 +457,11 @@ export class AuthService {
   }
 
   // changes to another account that is logged in on this device
-  async switchAccount(request, reply, userId) {
+  async switchAccount(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    userId: string,
+  ) {
     const saved = await this.savedAccounts(request);
     let found = false;
     for (const item of saved) {
@@ -464,7 +481,7 @@ export class AuthService {
   }
 
   // logs out the account in use. If another account is logged in on this device, it takes over.
-  async logout(request, reply) {
+  async logout(request: FastifyRequest, reply: FastifyReply) {
     let current = await this.readToken(
       getCookie(request, "access_token"),
       "access",
@@ -497,13 +514,13 @@ export class AuthService {
   }
 
   // logs out every account on this device (used when the user was idle too long)
-  logoutAll(reply) {
+  logoutAll(reply: FastifyReply) {
     this.clearCookies(reply);
     this.writeSavedAccounts(reply, []);
     return { ok: true };
   }
 
-  async findVerifiedUser(userId) {
+  async findVerifiedUser(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -518,13 +535,13 @@ export class AuthService {
     return user;
   }
 
-  clearCookies(reply) {
+  clearCookies(reply: FastifyReply) {
     reply.clearCookie("access_token", { path: "/" });
     reply.clearCookie("refresh_token", { path: "/api/auth" });
   }
 }
 
-function publicUser(user) {
+function publicUser(user: AppUser) {
   return {
     id: user.id,
     name: user.name,
@@ -534,24 +551,24 @@ function publicUser(user) {
 }
 
 // the user id is in the hash because the code is only 6 digits
-function hashCode(userId, code) {
+function hashCode(userId: string, code: string) {
   return createHash("sha256").update(`${userId}:${code}`).digest("hex");
 }
 
 // constant time compare
-function sameHash(a, b) {
+function sameHash(a: string, b: string) {
   const one = Buffer.from(a);
   const two = Buffer.from(b);
   return one.length === two.length && timingSafeEqual(one, two);
 }
 
-function getCookie(request, name) {
+export function getCookie(request: FastifyRequest, name: string) {
   if (!request.cookies) return undefined;
   return request.cookies[name];
 }
 
-function wait(ms) {
-  return new Promise(function (resolve) {
+function wait(ms: number) {
+  return new Promise<void>(function (resolve) {
     setTimeout(resolve, ms);
   });
 }
