@@ -1,10 +1,16 @@
+import type { ThrottlerStorage } from "@nestjs/throttler";
+import type { Redis } from "ioredis";
 // keeps the rate limit counters in Redis so all API servers share them
-export class RedisThrottlerStorage {
-  constructor(redis) {
-    this.redis = redis;
-  }
+export class RedisThrottlerStorage implements ThrottlerStorage {
+  constructor(private readonly redis: Redis) {}
 
-  async increment(key, ttl, limit, blockDuration, throttlerName) {
+  async increment(
+    key: string,
+    ttl: number,
+    limit: number,
+    blockDuration: number,
+    throttlerName: string,
+  ) {
     const hitsKey = `throttle:${throttlerName}:${key}`;
     const blockKey = `${hitsKey}:blocked`;
 

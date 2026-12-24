@@ -17,14 +17,14 @@ import { config } from "../config.js";
 // files (videos, board pictures) live in S3 compatible storage
 @Injectable()
 export class StorageService {
-  logger = new Logger(StorageService.name);
+  private readonly logger = new Logger(StorageService.name);
 
   // used from inside our network
-  s3 = this.makeClient(config.S3_ENDPOINT);
+  private readonly s3 = this.makeClient(config.S3_ENDPOINT);
   // only signs links opened by the browser
-  publicS3 = this.makeClient(config.S3_PUBLIC_ENDPOINT);
+  private readonly publicS3 = this.makeClient(config.S3_PUBLIC_ENDPOINT);
 
-  makeClient(endpoint) {
+  makeClient(endpoint: string) {
     return new S3Client({
       endpoint,
       region: config.S3_REGION,
@@ -45,7 +45,7 @@ export class StorageService {
     }
   }
 
-  async uploadFile(localPath, key, contentType) {
+  async uploadFile(localPath: string, key: string, contentType: string) {
     const upload = new Upload({
       client: this.s3,
       params: {
@@ -59,7 +59,7 @@ export class StorageService {
   }
 
   // link for the browser, valid 3 hours
-  publicLink(key) {
+  publicLink(key: string) {
     // signing date rounded to the hour so the link stays the same for an hour
     // (otherwise the video player restarts on every refresh)
     const hourStart = new Date();
@@ -75,7 +75,7 @@ export class StorageService {
   }
 
   // link for ffmpeg inside our network
-  internalLink(key) {
+  internalLink(key: string) {
     const command = new GetObjectCommand({
       Bucket: config.S3_BUCKET,
       Key: key,
@@ -83,7 +83,7 @@ export class StorageService {
     return getSignedUrl(this.s3, command, { expiresIn: 3 * 3600 });
   }
 
-  async deleteFolder(prefix) {
+  async deleteFolder(prefix: string) {
     const list = await this.s3.send(
       new ListObjectsV2Command({ Bucket: config.S3_BUCKET, Prefix: prefix }),
     );

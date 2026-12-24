@@ -64,8 +64,8 @@ const schema = z.object({
 });
 
 // Cloudflare's public test keys, everyone passes
-export const TEST_CAPTCHA_SITE_KEY = "1x00000000000000000000AA";
-export const TEST_CAPTCHA_SECRET_KEY = "1x0000000000000000000000000000000AA";
+const TEST_CAPTCHA_SITE_KEY = "1x00000000000000000000AA";
+const TEST_CAPTCHA_SECRET_KEY = "1x0000000000000000000000000000000AA";
 
 export const config = schema.parse(process.env);
 if (!config.TURNSTILE_SITE_KEY) {
@@ -76,7 +76,7 @@ if (!config.TURNSTILE_SECRET_KEY) {
 }
 export const isProduction = config.NODE_ENV === "production";
 
-function isLocalMail(host) {
+function isLocalMail(host: string) {
   return host === "localhost" || host === "mailpit";
 }
 

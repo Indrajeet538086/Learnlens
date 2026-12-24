@@ -13,9 +13,9 @@ function getAuth() {
 // locally the mailpit container catches the emails (http://localhost:8025)
 @Injectable()
 export class MailService {
-  logger = new Logger(MailService.name);
+  private readonly logger = new Logger(MailService.name);
 
-  transport = nodemailer.createTransport({
+  private readonly transport = nodemailer.createTransport({
     host: config.SMTP_HOST,
     port: config.SMTP_PORT,
     secure: config.SMTP_PORT === 465,
@@ -35,11 +35,13 @@ export class MailService {
   // open the first connection when the app starts, so the first sign up is not slow
   onModuleInit() {
     this.transport.verify().catch((error) => {
-      this.logger.warn(`mail server is not reachable yet: ${error.message}`);
+      this.logger.warn(
+        `mail server is not reachable yet: ${(error as Error).message}`,
+      );
     });
   }
 
-  async sendVerificationCode(to, name, code) {
+  async sendVerificationCode(to: string, name: string, code: string) {
     await this.transport.sendMail({
       from: config.MAIL_FROM,
       replyTo: config.MAIL_REPLY_TO,
@@ -65,7 +67,7 @@ export class MailService {
 }
 
 // table layout and inline styles because mail programs ignore style sheets
-function verificationHtml(name, code) {
+function verificationHtml(name: string, code: string) {
   return `<!doctype html>
 <html>
 <body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a">
@@ -91,7 +93,7 @@ function verificationHtml(name, code) {
 }
 
 // the name comes from the user, so escape it
-function escapeHtml(text) {
+function escapeHtml(text: string) {
   return text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

@@ -5,8 +5,9 @@ import { StandardSchemaValidationPipe } from "@nestjs/common";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 
 import { config } from "./config.js";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 
-function trustFirstHop(address, hop) {
+function trustFirstHop(address: string, hop: number) {
   return hop === 0;
 }
 
@@ -18,8 +19,8 @@ export function createAdapter() {
   });
 }
 
-// used by main.js and by the API tests
-export async function configureApp(app) {
+// used by main.ts and by the API tests
+export async function configureApp(app: NestFastifyApplication) {
   await app.register(fastifyCookie);
   await app.register(fastifyHelmet, { contentSecurityPolicy: false });
   await app.register(fastifyMultipart, {

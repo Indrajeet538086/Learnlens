@@ -4,13 +4,23 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config.js";
 import { MailService } from "./mail.service.js";
 
+type SentMail = {
+  to: string;
+  from: string;
+  replyTo: string;
+  subject: string;
+  text: string;
+  html: string;
+  headers: Record<string, string>;
+};
+
 // makes a MailService that does not send real email
 function setup() {
-  const sendMail = vi.fn(async () => ({}));
-  const verify = vi.fn(async () => true);
+  const sendMail = vi.fn<(mail: SentMail) => Promise<object>>(async () => ({}));
+  const verify = vi.fn<() => Promise<true>>(async () => true);
   const createTransport = vi
     .spyOn(nodemailer, "createTransport")
-    .mockReturnValue({ sendMail: sendMail, verify: verify });
+    .mockReturnValue({ sendMail: sendMail, verify: verify } as never);
   const service = new MailService();
 
   return {
@@ -77,7 +87,10 @@ describe("mail service", () => {
   it("logs in to the mail service only when a user name is set, and encrypts from the start on port 465", () => {
     const test = setup();
 
-    const options = test.createTransport.mock.calls[0][0];
+    const options = test.createTransport.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
 
     expect(options.host).toBe(config.SMTP_HOST);
     expect(options.port).toBe(config.SMTP_PORT);
@@ -102,7 +115,10 @@ describe("mail service", () => {
   it("keeps its connection open and gives up on a stuck one", () => {
     const test = setup();
 
-    const options = test.createTransport.mock.calls[0][0];
+    const options = test.createTransport.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
 
     expect(options.pool).toBe(true);
     expect(options.connectionTimeout).toBeGreaterThan(0);
