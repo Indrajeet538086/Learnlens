@@ -13,9 +13,10 @@ import {
   seedReadyVideo,
   youtubeCalls,
 } from "./helpers.js";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 
-let app;
-let prisma;
+let app: NestFastifyApplication;
+let prisma: PrismaService;
 
 beforeAll(async () => {
   app = await createTestApp();
@@ -229,7 +230,7 @@ describe("academic profile", () => {
     await client.get("/api/youtube/feed?chip=Chemistry");
 
     const call = youtubeCalls.find((url) => url.includes("/search"));
-    const params = new URL(call).searchParams;
+    const params = new URL(call!).searchParams;
     expect(params.get("q")).toBe("Chemistry class 11 12 lecture");
     expect(params.get("relevanceLanguage")).toBe("hi");
   });

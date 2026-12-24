@@ -13,6 +13,10 @@ import { MailService } from "../src/common/mail.service.js";
 import { redis } from "../src/common/redis.js";
 import { StorageService } from "../src/common/storage.service.js";
 import { AiService } from "../src/processing/ai.service.js";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import type { PrismaService } from "../src/common/prisma.service.js";
+import type { Segment } from "../src/processing/captions.js";
+import type { Frame } from "../src/processing/media.js";
 
 // fake AI so tests are free and always give the same answer
 export const fakeAi = {
@@ -21,26 +25,30 @@ export const fakeAi = {
     recommendations: ["Revise topic B"],
   })),
   makePartMaterial: vi.fn(),
-  describeBoard: vi.fn(async () => []),
-  transcribe: vi.fn(async () => []),
+  describeBoard: vi.fn<(frames: Frame[]) => Promise<string[]>>(async () => []),
+  transcribe: vi.fn<(audioPath: string, offset: number) => Promise<Segment[]>>(
+    async () => [],
+  ),
 };
 
 // fake mail: keeps the emails here so tests can read the code
-export const sentMail = [];
+export const sentMail: { to: string; name: string; code: string }[] = [];
 export const fakeMail = {
-  sendVerificationCode: vi.fn(async (to, name, code) => {
-    sentMail.push({ to, name, code });
-  }),
+  sendVerificationCode: vi.fn(
+    async (to: string, name: string, code: string) => {
+      sentMail.push({ to, name, code });
+    },
+  ),
 };
 
 // fake captcha: only the token "human" passes
 export const HUMAN = "human";
 export const fakeCaptcha = {
-  verify: vi.fn(async (token) => token === HUMAN),
+  verify: vi.fn(async (token: string) => token === HUMAN),
 };
 
 // the code from the newest email sent to this address
-export function lastCode(email) {
+export function lastCode(email: string) {
   for (let i = sentMail.length - 1; i >= 0; i--) {
     if (sentMail[i].to === email) {
       return sentMail[i].code;
@@ -51,9 +59,9 @@ export function lastCode(email) {
 
 // fake YouTube API: "missing" in an id means it does not exist,
 // "music" means the Music category, anything else is Education
-export const youtubeCalls = [];
+export const youtubeCalls: string[] = [];
 
-function fakeYoutubeApi(url) {
+function fakeYoutubeApi(url: string) {
   youtubeCalls.push(url);
 
   if (url.includes("/search")) {
@@ -66,7 +74,7 @@ function fakeYoutubeApi(url) {
   }
 
   const idParam = new URL(url).searchParams.get("id");
-  let ids = [];
+  let ids: string[] = [];
   if (idParam) {
     ids = idParam.split(",");
   }
@@ -100,20 +108,23 @@ function fakeYoutubeApi(url) {
 
 const realFetch = globalThis.fetch;
 
-vi.stubGlobal("fetch", async (input, init) => {
-  let url = String(input);
-  if (input instanceof Request) {
-    url = input.url;
-  }
+vi.stubGlobal(
+  "fetch",
+  async (input: string | URL | Request, init?: RequestInit) => {
+    let url = String(input);
+    if (input instanceof Request) {
+      url = input.url;
+    }
 
-  if (url.startsWith("https://www.googleapis.com/youtube/v3")) {
-    return new Response(JSON.stringify(fakeYoutubeApi(url)), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
-  }
-  return realFetch(input, init);
-});
+    if (url.startsWith("https://www.googleapis.com/youtube/v3")) {
+      return new Response(JSON.stringify(fakeYoutubeApi(url)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return realFetch(input, init);
+  },
+);
 
 export async function createTestApp() {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -125,7 +136,8 @@ export async function createTestApp() {
     .useValue(fakeCaptcha)
     .compile();
 
-  const app = moduleRef.createNestApplication(createAdapter());
+  const app =
+    moduleRef.createNestApplication<NestFastifyApplication>(createAdapter());
   await configureApp(app);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
@@ -134,8 +146,8 @@ export async function createTestApp() {
 }
 
 // empties every table and the test Redis, so each test file starts clean
-export async function resetData(prisma) {
-  const tables = await prisma.$queryRawUnsafe(
+export async function resetData(prisma: PrismaService) {
+  const tables = await prisma.$queryRawUnsafe<{ tablename: string }[]>(
     "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'",
   );
   const names = [];
@@ -155,15 +167,18 @@ export async function resetData(prisma) {
 let ipCounter = 1;
 
 export class Client {
-  cookies = new Map();
+  cookies = new Map<string, string>();
   ip = "10.0." + Math.floor(ipCounter / 250) + "." + ((ipCounter++ % 250) + 1);
 
-  constructor(app) {
-    this.app = app;
-  }
+  constructor(private readonly app: NestFastifyApplication) {}
 
-  async send(method, url, body, headers) {
-    const sendHeaders = { "x-forwarded-for": this.ip };
+  async send(
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    url: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) {
+    const sendHeaders: Record<string, string> = { "x-forwarded-for": this.ip };
 
     const pairs = [];
     for (const [name, value] of this.cookies) {
@@ -182,7 +197,7 @@ export class Client {
     const res = await this.app.inject({
       method: method,
       url: url,
-      payload: body,
+      payload: body as never,
       headers: sendHeaders,
     });
 
@@ -201,19 +216,19 @@ export class Client {
     return res;
   }
 
-  get(url, headers) {
+  get(url: string, headers?: Record<string, string>) {
     return this.send("GET", url, undefined, headers);
   }
 
-  post(url, body, headers) {
+  post(url: string, body?: unknown, headers?: Record<string, string>) {
     return this.send("POST", url, body, headers);
   }
 
-  put(url, body) {
+  put(url: string, body?: unknown) {
     return this.send("PUT", url, body);
   }
 
-  delete(url) {
+  delete(url: string) {
     return this.send("DELETE", url);
   }
 }
@@ -221,7 +236,7 @@ export class Client {
 let emailCounter = 1;
 
 // signs up, reads the code from the fake mail and verifies, so the client ends up logged in
-export async function signUp(client, email, name) {
+export async function signUp(client: Client, email: string, name?: string) {
   if (name === undefined) {
     name = "Test Student";
   }
@@ -249,7 +264,7 @@ export async function signUp(client, email, name) {
 }
 
 // a new logged in user
-export async function newUser(app, name) {
+export async function newUser(app: NestFastifyApplication, name?: string) {
   if (name === undefined) {
     name = "Test Student";
   }
@@ -262,7 +277,11 @@ export async function newUser(app, name) {
 
 // a finished lecture put straight in the database:
 // ready, 4 parts, transcript, slides, 5 questions per part (right answer is always index 1)
-export async function seedReadyVideo(prisma, userId, youtubeId) {
+export async function seedReadyVideo(
+  prisma: PrismaService,
+  userId: string,
+  youtubeId?: string,
+) {
   if (youtubeId === undefined) {
     youtubeId = "seed" + Math.random().toString(36).slice(2, 9);
   }
@@ -353,9 +372,12 @@ export function videoFixture() {
 }
 
 // builds a multipart/form-data body by hand: the text fields first, then the file
-export function multipart(fields, file) {
+export function multipart(
+  fields: Record<string, string>,
+  file?: { name: string; content: Buffer; type: string },
+) {
   const boundary = "----test" + Date.now();
-  const parts = [];
+  const parts: Buffer[] = [];
 
   for (const name of Object.keys(fields)) {
     const text =

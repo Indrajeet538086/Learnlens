@@ -15,9 +15,11 @@ import {
   seedReadyVideo,
   videoFixture,
 } from "./helpers.js";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import type { Client } from "./helpers.js";
 
-let app;
-let prisma;
+let app: NestFastifyApplication;
+let prisma: PrismaService;
 
 beforeAll(async () => {
   app = await createTestApp();
@@ -28,7 +30,13 @@ afterAll(async () => {
   await app.close();
 });
 
-function upload(client, name, content, type, title) {
+function upload(
+  client: Client,
+  name: string,
+  content: Buffer,
+  type: string,
+  title: string,
+) {
   const form = multipart({ title: title }, { name, content, type });
   return client.send("POST", "/api/videos/upload", form.body, {
     "content-type": form.contentType,
@@ -52,7 +60,7 @@ describe("adding YouTube videos", () => {
       duration: 600,
       status: "preparing",
     });
-    expect(video.title).toContain("Binary Search Trees");
+    expect(video!.title).toContain("Binary Search Trees");
   });
 
   it("prepares a YouTube video once and shares it between users", async () => {
@@ -136,7 +144,7 @@ describe("adding YouTube videos", () => {
     await user.client.post("/api/videos/youtube", { url: "abcdefghij3" });
 
     const video = await prisma.video.findUnique({ where: { id: id } });
-    expect(video.status).toBe("preparing");
+    expect(video!.status).toBe("preparing");
   });
 });
 
@@ -155,7 +163,7 @@ describe("uploading videos", () => {
     const video = await prisma.video.findUnique({
       where: { id: res.json().id },
     });
-    expect(video.storageKey).toMatch(/^videos\/.+\/source\.webm$/);
+    expect(video!.storageKey).toMatch(/^videos\/.+\/source\.webm$/);
 
     const res2 = await user.client.get("/api/videos");
     const list = res2.json();
@@ -180,7 +188,7 @@ describe("uploading videos", () => {
     const video = await prisma.video.findUnique({
       where: { id: res.json().id },
     });
-    expect(video.title).toBe("Lecture One");
+    expect(video!.title).toBe("Lecture One");
   });
 
   it("leaves no video behind when saving the file to storage fails", async () => {
@@ -375,12 +383,12 @@ describe("watching", () => {
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
     });
-    const res = await client.get(`/api/videos/${last.videoId}/quiz/1`);
+    const res = await client.get(`/api/videos/${last!.videoId}/quiz/1`);
     expect(res.json()).toEqual({ state: "limit" });
   });
 
   // a lecture whose 4 parts are waiting to be made, opened by this user
-  async function openWaitingLecture(user) {
+  async function openWaitingLecture(user: { id: string; client: Client }) {
     const video = await seedReadyVideo(prisma, user.id);
     await prisma.videoPart.updateMany({
       where: { videoId: video.id },

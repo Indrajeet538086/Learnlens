@@ -15,9 +15,10 @@ import {
   sentMail,
   signUp,
 } from "./helpers.js";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 
-let app;
-let prisma;
+let app: NestFastifyApplication;
+let prisma: PrismaService;
 
 beforeAll(async () => {
   app = await createTestApp();
@@ -70,7 +71,7 @@ describe("sign up and log in", () => {
     });
     expect(verified.json()).not.toHaveProperty("passwordHash");
 
-    const cookies = verified.headers["set-cookie"];
+    const cookies = verified.headers["set-cookie"] as string[];
     const access = cookies.find((c) => c.startsWith("access_token="));
     const refresh = cookies.find((c) => c.startsWith("refresh_token="));
     expect(access).toMatch(/HttpOnly/i);
@@ -98,8 +99,8 @@ describe("sign up and log in", () => {
   it("stores only a hash of the password", async () => {
     const { email } = await newUser(app);
     const row = await prisma.user.findUnique({ where: { email: email } });
-    expect(row.passwordHash).not.toContain("a-good-password");
-    expect(row.passwordHash.length).toBeGreaterThan(40);
+    expect(row!.passwordHash).not.toContain("a-good-password");
+    expect(row!.passwordHash.length).toBeGreaterThan(40);
   });
 
   it("refuses a duplicate email (any letter case) with 409", async () => {
@@ -140,9 +141,9 @@ describe("sign up and log in", () => {
       "name too long",
     ],
   ])("rejects a bad sign up body (%s)", async (body, _reason) => {
-    const data = { captcha: HUMAN };
+    const data: Record<string, string> = { captcha: HUMAN };
     for (const key of Object.keys(body)) {
-      data[key] = body[key];
+      data[key] = (body as Record<string, string>)[key];
     }
 
     const res = await new Client(app).post("/api/auth/register", data);
@@ -201,8 +202,12 @@ describe("sign up and log in", () => {
 });
 
 describe("email check at sign up (stops scripts making fake accounts)", () => {
-  function register(client, email, extra) {
-    const data = {
+  function register(
+    client: Client,
+    email: string,
+    extra?: Record<string, unknown>,
+  ) {
+    const data: Record<string, unknown> = {
       captcha: HUMAN,
       name: "Asha",
       email: email,
@@ -217,7 +222,7 @@ describe("email check at sign up (stops scripts making fake accounts)", () => {
   }
 
   // makes the "wait a minute for the next code" time pass
-  async function letAMinutePass(email) {
+  async function letAMinutePass(email: string) {
     await prisma.user.update({
       where: { email: email },
       data: { verifyCodeSentAt: new Date(Date.now() - 61000) },
@@ -261,7 +266,7 @@ describe("email check at sign up (stops scripts making fake accounts)", () => {
     });
 
     const jwt = new JwtService({ secret: config.JWT_SECRET });
-    const token = await jwt.signAsync({ sub: row.id, type: "access" });
+    const token = await jwt.signAsync({ sub: row!.id, type: "access" });
     client.cookies.set("access_token", token);
 
     const me = await client.get("/api/auth/me");
@@ -275,8 +280,8 @@ describe("email check at sign up (stops scripts making fake accounts)", () => {
     const row = await prisma.user.findUnique({
       where: { email: "hash@example.com" },
     });
-    expect(row.verifyCodeHash).not.toContain(code);
-    expect(row.emailVerifiedAt).toBeNull();
+    expect(row!.verifyCodeHash).not.toContain(code);
+    expect(row!.emailVerifiedAt).toBeNull();
 
     let badCode = "000000";
     if (code === "000000") {
@@ -401,7 +406,7 @@ describe("email check at sign up (stops scripts making fake accounts)", () => {
     const row = await prisma.user.findUnique({
       where: { email: "hourly@example.com" },
     });
-    await redis.set("verify-sends:" + row.id, "5");
+    await redis.set("verify-sends:" + row!.id, "5");
     await letAMinutePass("hourly@example.com");
 
     await client.post("/api/auth/resend-code", { email: "hourly@example.com" });
@@ -415,7 +420,7 @@ describe("email check at sign up (stops scripts making fake accounts)", () => {
     await register(client, "pending@example.com");
 
     const emails = ["nobody@example.com", "pending@example.com", email];
-    const unique = [];
+    const unique: string[] = [];
     for (const asked of emails) {
       const res = await client.post("/api/auth/resend-code", { email: asked });
       const text = JSON.stringify([res.statusCode, res.body]);
@@ -587,7 +592,7 @@ describe("email check at sign up (stops scripts making fake accounts)", () => {
         const user = await prisma.user.findUnique({
           where: { email: "mail-down@example.com" },
         });
-        expect(user.verifyCodeSentAt).toBe(null);
+        expect(user!.verifyCodeSentAt).toBe(null);
       },
       { timeout: 10000, interval: 300 },
     );
@@ -617,8 +622,8 @@ describe("email check at sign up (stops scripts making fake accounts)", () => {
 });
 
 describe('"I\'m not a robot" box at sign up', () => {
-  function makeBody(email, captcha) {
-    const data = {
+  function makeBody(email: string, captcha?: string) {
+    const data: Record<string, string> = {
       name: "Asha",
       email: email,
       password: "a-good-password",
@@ -803,7 +808,7 @@ describe("who is logged in (the pages ask this, and a visitor must not get a 401
     expect(res.statusCode).toBe(200);
     expect(res.json().user.id).toBe(id);
 
-    const cookies = res.headers["set-cookie"];
+    const cookies = res.headers["set-cookie"] as string[];
     expect(cookies.some((c) => c.startsWith("access_token="))).toBe(true);
     expect(cookies.some((c) => c.startsWith("refresh_token="))).toBe(true);
 
@@ -860,7 +865,7 @@ describe("who is logged in (the pages ask this, and a visitor must not get a 401
     });
 
     const jwt = new JwtService({ secret: config.JWT_SECRET });
-    const token = await jwt.signAsync({ sub: row.id, type: "access" });
+    const token = await jwt.signAsync({ sub: row!.id, type: "access" });
     client.cookies.set("access_token", token);
 
     const res = await client.get("/api/auth/session");
@@ -895,7 +900,7 @@ describe("tokens", () => {
   it("refuses a changed (forged) token", async () => {
     const { client } = await newUser(app);
     const token = client.cookies.get("access_token");
-    const parts = token.split(".");
+    const parts = token!.split(".");
     const head = parts[0];
     const body = parts[1];
     const sig = parts[2];
@@ -945,7 +950,7 @@ describe("tokens", () => {
     const res2 = await client.get("/api/auth/me");
     expect(res2.statusCode).toBe(401);
 
-    client.cookies.set("access_token", realRefresh);
+    client.cookies.set("access_token", realRefresh!);
     const res3 = await client.get("/api/auth/me");
     expect(res3.statusCode).toBe(401);
   });
@@ -1066,7 +1071,7 @@ describe("password guessing", () => {
 });
 
 describe("several accounts on one device", () => {
-  function loginAs(client, email) {
+  function loginAs(client: Client, email: string) {
     return client.post("/api/auth/login", {
       email: email,
       password: "a-good-password",
@@ -1074,7 +1079,7 @@ describe("several accounts on one device", () => {
     });
   }
 
-  function ids(res) {
+  function ids(res: { json(): { accounts: { id: string }[] } }) {
     const list = [];
     for (const account of res.json().accounts) {
       list.push(account.id);
