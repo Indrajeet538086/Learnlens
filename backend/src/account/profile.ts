@@ -9,7 +9,7 @@ export const LEVELS = [
   "postgraduate",
   "competitive-exam",
   "self-learner",
-];
+] as const;
 
 // languages youtube can rank results by
 export const LANGUAGES = [
@@ -25,7 +25,7 @@ export const LANGUAGES = [
   "te",
   "mr",
   "ur",
-];
+] as const;
 
 const shortText = z.string().trim().min(1).max(60);
 
@@ -38,8 +38,10 @@ export const profileSchema = z.strictObject({
   language: z.enum(LANGUAGES).default("en"),
 });
 
+export type AcademicProfile = z.infer<typeof profileSchema>;
+
 // words added to searches for each level
-export const LEVEL_WORDS = {
+export const LEVEL_WORDS: Record<AcademicProfile["level"], string> = {
   school: "class 9 10",
   "high-school": "class 11 12",
   undergraduate: "university",
@@ -49,7 +51,7 @@ export const LEVEL_WORDS = {
 };
 
 // the saved profile, or null if missing or broken
-export function readProfile(saved) {
+export function readProfile(saved: unknown) {
   if (!saved) return null;
   const parsed = profileSchema.safeParse(saved);
   if (parsed.success) return parsed.data;

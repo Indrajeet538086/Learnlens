@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Dependencies } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { PasswordHasher } from "@nestjs/authentication";
 
 import { PrismaService } from "../common/prisma.service.js";
@@ -6,17 +6,26 @@ import { StorageService } from "../common/storage.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { readProfile } from "./profile.js";
 import { readSettings } from "./settings.js";
+import type { AcademicProfile } from "./profile.js";
+import type { SettingsUpdate } from "./settings.js";
 
-@Dependencies(PrismaService, StorageService, PasswordHasher)
+export type SaveVideoBody = {
+  youtubeId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  duration: number;
+};
+
 @Injectable()
 export class AccountService {
-  constructor(prisma, storage, passwordHasher) {
-    this.prisma = prisma;
-    this.storage = storage;
-    this.passwordHasher = passwordHasher;
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+    private readonly passwordHasher: PasswordHasher,
+  ) {}
 
-  async getSettings(userId) {
+  async getSettings(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { settings: true },
@@ -24,7 +33,7 @@ export class AccountService {
     return readSettings(user.settings);
   }
 
-  async updateSettings(userId, changes) {
+  async updateSettings(userId: string, changes: SettingsUpdate) {
     const current = await this.getSettings(userId);
     const settings = Object.assign({}, current, changes);
     await this.prisma.user.update({
@@ -34,7 +43,7 @@ export class AccountService {
     return settings;
   }
 
-  async getProfile(userId) {
+  async getProfile(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { academicProfile: true },
@@ -42,7 +51,7 @@ export class AccountService {
     return readProfile(user.academicProfile);
   }
 
-  async saveProfile(userId, profile) {
+  async saveProfile(userId: string, profile: AcademicProfile) {
     await this.prisma.user.update({
       where: { id: userId },
       data: { academicProfile: profile },
@@ -51,7 +60,7 @@ export class AccountService {
   }
 
   // forget the answers, recommendations go back to the general feed
-  async resetProfile(userId) {
+  async resetProfile(userId: string) {
     await this.prisma.user.update({
       where: { id: userId },
       data: { academicProfile: Prisma.DbNull },
@@ -60,7 +69,7 @@ export class AccountService {
   }
 
   // asks for the password again so a computer left logged in can't delete the account
-  async deleteAccount(userId, password) {
+  async deleteAccount(userId: string, password: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { passwordHash: true },
@@ -83,7 +92,7 @@ export class AccountService {
   }
 
   // does nothing when history is paused
-  async recordWatch(userId, videoId) {
+  async recordWatch(userId: string, videoId: string) {
     const settings = await this.getSettings(userId);
     if (settings.pauseHistory) return;
     await this.prisma.watchHistory.upsert({
@@ -93,7 +102,7 @@ export class AccountService {
     });
   }
 
-  async history(userId) {
+  async history(userId: string) {
     const rows = await this.prisma.watchHistory.findMany({
       where: { userId },
       orderBy: { watchedAt: "desc" },
@@ -126,17 +135,17 @@ export class AccountService {
     return result;
   }
 
-  async removeHistory(userId, videoId) {
+  async removeHistory(userId: string, videoId: string) {
     await this.prisma.watchHistory.deleteMany({ where: { userId, videoId } });
     return { ok: true };
   }
 
-  async clearHistory(userId) {
+  async clearHistory(userId: string) {
     await this.prisma.watchHistory.deleteMany({ where: { userId } });
     return { ok: true };
   }
 
-  async saved(userId) {
+  async saved(userId: string) {
     const rows = await this.prisma.savedVideo.findMany({
       where: { userId },
       orderBy: { savedAt: "desc" },
@@ -151,7 +160,7 @@ export class AccountService {
     }));
   }
 
-  async save(userId, video) {
+  async save(userId: string, video: SaveVideoBody) {
     const data = Object.assign({ userId }, video);
     await this.prisma.savedVideo.upsert({
       where: { userId_youtubeId: { userId, youtubeId: video.youtubeId } },
@@ -161,7 +170,7 @@ export class AccountService {
     return { saved: true };
   }
 
-  async unsave(userId, youtubeId) {
+  async unsave(userId: string, youtubeId: string) {
     await this.prisma.savedVideo.deleteMany({ where: { userId, youtubeId } });
     return { saved: false };
   }

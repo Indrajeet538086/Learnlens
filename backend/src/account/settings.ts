@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // stored as JSON on the user, every field has a default
-export const settingsSchema = z.object({
+const settingsSchema = z.object({
   theme: z.enum(["light", "dark", "system"]).default("system"),
   captions: z.boolean().default(false),
   playbackSpeed: z
@@ -42,8 +42,10 @@ export const settingsUpdateSchema = z.strictObject({
   pauseHistory: z.boolean().optional(),
 });
 
+export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>;
+
 // saved settings plus defaults for anything missing or broken
-export function readSettings(saved) {
+export function readSettings(saved: unknown) {
   let data = saved;
   if (data === null || data === undefined) data = {};
   const parsed = settingsSchema.safeParse(data);

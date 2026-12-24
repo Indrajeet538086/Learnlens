@@ -7,8 +7,6 @@ import {
   Post,
   Put,
   Res,
-  Dependencies,
-  Bind,
 } from "@nestjs/common";
 import { CurrentUser } from "@nestjs/authentication";
 import { Throttle } from "@nestjs/throttler";
@@ -19,6 +17,11 @@ import { videoIdSchema } from "../videos/videos.schemas.js";
 import { AccountService } from "./account.service.js";
 import { profileSchema } from "./profile.js";
 import { settingsUpdateSchema } from "./settings.js";
+import type { FastifyReply } from "fastify";
+import type { AppUser } from "../auth/auth.types.js";
+import type { SaveVideoBody } from "./account.service.js";
+import type { AcademicProfile } from "./profile.js";
+import type { SettingsUpdate } from "./settings.js";
 
 const youtubeIdSchema = z.string().regex(/^[A-Za-z0-9_-]{11}$/);
 
@@ -34,55 +37,53 @@ const saveSchema = z.object({
 const deleteAccountSchema = z.strictObject({
   password: z.string().min(1).max(200),
 });
+type DeleteAccountBody = z.infer<typeof deleteAccountSchema>;
 
-@Dependencies(AccountService)
 @Controller("account")
 export class AccountController {
-  constructor(account) {
-    this.account = account;
-  }
+  constructor(private readonly account: AccountService) {}
 
-  @Bind(CurrentUser())
   @Get("settings")
-  settings(user) {
+  settings(@CurrentUser() user: AppUser) {
     return this.account.getSettings(user.id);
   }
 
-  @Bind(CurrentUser(), Body({ schema: settingsUpdateSchema }))
   @Put("settings")
-  updateSettings(user, body) {
+  updateSettings(
+    @CurrentUser() user: AppUser,
+    @Body({ schema: settingsUpdateSchema }) body: SettingsUpdate,
+  ) {
     return this.account.updateSettings(user.id, body);
   }
 
   // null until the profile form is filled in
-  @Bind(CurrentUser())
   @Get("profile")
-  async profile(user) {
+  async profile(@CurrentUser() user: AppUser) {
     return { profile: await this.account.getProfile(user.id) };
   }
 
-  @Bind(CurrentUser(), Body({ schema: profileSchema }))
   @Put("profile")
-  saveProfile(user, body) {
+  saveProfile(
+    @CurrentUser() user: AppUser,
+    @Body({ schema: profileSchema }) body: AcademicProfile,
+  ) {
     return this.account.saveProfile(user.id, body);
   }
 
   // reset academic details
-  @Bind(CurrentUser())
   @Delete("profile")
-  resetProfile(user) {
+  resetProfile(@CurrentUser() user: AppUser) {
     return this.account.resetProfile(user.id);
   }
 
   // deletes the account, few tries a minute so the password cant be guessed
-  @Bind(
-    CurrentUser(),
-    Body({ schema: deleteAccountSchema }),
-    Res({ passthrough: true }),
-  )
   @Delete()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  async deleteAccount(user, body, reply) {
+  async deleteAccount(
+    @CurrentUser() user: AppUser,
+    @Body({ schema: deleteAccountSchema }) body: DeleteAccountBody,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     const result = await this.account.deleteAccount(user.id, body.password);
     // log out in this browser too
     reply.clearCookie("access_token", { path: "/" });
@@ -90,39 +91,42 @@ export class AccountController {
     return result;
   }
 
-  @Bind(CurrentUser())
   @Get("history")
-  history(user) {
+  history(@CurrentUser() user: AppUser) {
     return this.account.history(user.id);
   }
 
-  @Bind(CurrentUser())
   @Delete("history")
-  clearHistory(user) {
+  clearHistory(@CurrentUser() user: AppUser) {
     return this.account.clearHistory(user.id);
   }
 
-  @Bind(CurrentUser(), Param("videoId", { schema: videoIdSchema }))
   @Delete("history/:videoId")
-  removeHistory(user, videoId) {
+  removeHistory(
+    @CurrentUser() user: AppUser,
+    @Param("videoId", { schema: videoIdSchema }) videoId: string,
+  ) {
     return this.account.removeHistory(user.id, videoId);
   }
 
-  @Bind(CurrentUser())
   @Get("saved")
-  saved(user) {
+  saved(@CurrentUser() user: AppUser) {
     return this.account.saved(user.id);
   }
 
-  @Bind(CurrentUser(), Body({ schema: saveSchema }))
   @Post("saved")
-  save(user, body) {
+  save(
+    @CurrentUser() user: AppUser,
+    @Body({ schema: saveSchema }) body: SaveVideoBody,
+  ) {
     return this.account.save(user.id, body);
   }
 
-  @Bind(CurrentUser(), Param("youtubeId", { schema: youtubeIdSchema }))
   @Delete("saved/:youtubeId")
-  unsave(user, youtubeId) {
+  unsave(
+    @CurrentUser() user: AppUser,
+    @Param("youtubeId", { schema: youtubeIdSchema }) youtubeId: string,
+  ) {
     return this.account.unsave(user.id, youtubeId);
   }
 }
