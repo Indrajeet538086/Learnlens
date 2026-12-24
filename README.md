@@ -154,9 +154,9 @@ All of it runs as Docker containers with one `docker compose up`: **postgres, re
 
 | Part            | Technology                                                                                  | Why                                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Frontend        | **Next.js 16** (App Router), **React 19**, **Tailwind CSS 4**, lucide icons | Fast pages, one language (JavaScript) end to end, dark mode by swapping the colour palette                |
+| Frontend        | **Next.js 16** (App Router), **React 19**, **Tailwind CSS 4**, lucide icons | Fast pages, written in JavaScript, dark mode by swapping the colour palette                |
 | Focus monitor   | **MediaPipe** Face and Pose Landmarker (WebAssembly, in the browser)                        | Real-time, private, no video upload                                                          |
-| Backend         | **NestJS 12** on **Fastify**, plain JavaScript built with **SWC**, **Zod** validation, `@nestjs/authentication`                  | Clear modules, dependency injection (easy to test), every input checked                      |
+| Backend         | **NestJS 12** on **Fastify**, **TypeScript**, **Zod** validation, `@nestjs/authentication`                  | Clear modules, dependency injection (easy to test), every input checked                      |
 | Database        | **PostgreSQL 17** with **Prisma 7**                                                         | Relational data (users, videos, quizzes) with type-safe queries and migrations               |
 | Queue and cache | **Redis** + **BullMQ**                                                                      | Background jobs with retries, YouTube cache, rate-limit counters shared by every server copy |
 | Files           | **S3** API (**SeaweedFS**)                                                                  | Videos and pictures stay out of the database; signed links                                   |
@@ -165,7 +165,7 @@ All of it runs as Docker containers with one `docker compose up`: **postgres, re
 | Video           | **YouTube Data API v3** + IFrame Player                                                     | Search, details and playback inside the app                                                  |
 | Security check  | **Cloudflare Turnstile**                                                                    | Stops scripts on sign up and log in, usually without a puzzle                                |
 | Delivery        | **Docker Compose**, **nginx**                                                               | The whole app starts with one command                                                        |
-| Tests           | **Vitest** (with an SWC plugin for decorators), Nest testing module, **Playwright**, **k6**                                     | Unit, API, browser and load tests                                                            |
+| Tests           | **Vitest**, Nest testing module, **Playwright**, **k6**                                     | Unit, API, browser and load tests                                                            |
 
 ---
 
@@ -227,7 +227,7 @@ Open **http://localhost**. Signing up sends a 6-digit code by email; on your own
 
 ## Development
 
-The project is plain JavaScript (no TypeScript). Everything runs in Docker, so you don't need Node.js on your computer. After changing code, rebuild the parts you changed:
+The backend is TypeScript, the frontend and the browser tests are plain JavaScript. Everything runs in Docker, so you don't need Node.js on your computer. After changing code, rebuild the parts you changed:
 
 ```bash
 docker compose up -d --build backend worker   # backend code (the API and the worker share one image)
@@ -235,7 +235,7 @@ docker compose up -d --build frontend         # frontend code
 docker compose logs -f backend                # watch the API's messages
 ```
 
-The backend is built with SWC: `npm run build` in `backend/` makes the Prisma client (`scripts/generate-prisma.mjs`) and compiles `src` into `dist`. With Node.js installed, `npm run dev` builds and starts the API, and `npm run dev:build` rebuilds on every save. Because plain JavaScript has no type information, classes list what they need with `@Dependencies(...)` and controller methods read their inputs with `@Bind(...)`.
+In `backend/`, `npx prisma generate` makes the database client (run it again after changing `schema.prisma`) and `npm run build` compiles `src` into `dist`. With Node.js installed, `npm run dev` starts the API and rebuilds on every save, and `npx tsc --noEmit` checks the types.
 
 Database changes: edit `backend/prisma/schema.prisma`, add a migration in `backend/prisma/migrations/`, and rebuild the backend. The `migrate` service applies it before the API starts.
 
@@ -264,11 +264,11 @@ bash scripts/test-all.sh            # everything
 bash scripts/test-all.sh backend    # or one group: backend | frontend | browser | load
 ```
 
-The tests are written in JavaScript. Vitest reads decorators through the plugin `backend/vitest.swc.js`. `test-all.sh` runs the backend unit and API tests, the frontend lint, build and tests, the Playwright browser tests (`tests/e2e/`) and the k6 load test.
+The backend tests are written in TypeScript, the others in JavaScript. `test-all.sh` runs the backend unit and API tests, the frontend lint, build and tests, the Playwright browser tests (`tests/e2e/`) and the k6 load test.
 
 | Group    | What it checks                                                                                                                                                              |
 | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| backend  | unit tests and API and security tests (`*.spec.js`, `backend/test/*.e2e-spec.js`), on a real PostgreSQL, Redis and storage (Groq and YouTube are faked, so tests are free and repeatable)                         |
+| backend  | unit tests and API and security tests (`*.spec.ts`, `backend/test/*.e2e-spec.ts`), on a real PostgreSQL, Redis and storage (Groq and YouTube are faked, so tests are free and repeatable)                         |
 | frontend | lint, production build and tests of the focus monitor rules and the idle logout (`frontend/lib/*.test.js`)                                                                                                  |
 | browser  | real user flows in a headless browser with a fake camera (Playwright): browsing as a visitor, sign-up, watching, quizzes, focus warnings, admin access, security headers |
 | load     | 50 users at once plus a request flood (k6)                                                                                                                                  |
@@ -294,7 +294,7 @@ All routes start with `/api`. 🔒 needs a login, 👑 admins only. Every input 
 ## Project structure
 
 ```
-backend/                  NestJS API and background worker (plain JavaScript, built with SWC)
+backend/                  NestJS API and background worker (TypeScript)
   prisma/                 database schema and migrations
   src/auth/               sign-up, login, cookies, who is logged in
   src/videos/             library, uploads, YouTube links, watch details, progress, notes
@@ -304,7 +304,7 @@ backend/                  NestJS API and background worker (plain JavaScript, bu
   src/youtube/            search, home feed, recommendations
   src/account/            settings, history, watch later, study profile
   src/admin/              admin analytics
-  test/                   API and security tests (*.e2e-spec.js)
+  test/                   API and security tests (*.e2e-spec.ts)
 frontend/                 Next.js app
   app/                    pages: home, search, watch, report, library, history, settings, admin...
   components/             top bar and sidebar, video cards, upload dialog, player, quiz, camera panel
