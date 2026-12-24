@@ -4,7 +4,6 @@ import {
   BadGatewayException,
   Injectable,
   ServiceUnavailableException,
-  Dependencies,
 } from "@nestjs/common";
 
 import { AccountService } from "../account/account.service.js";
@@ -19,6 +18,7 @@ import {
   parseDuration,
   topicFromTitle,
 } from "./youtube-utils.js";
+import type { Video } from "../generated/prisma/client.js";
 
 const API_URL = "https://www.googleapis.com/youtube/v3";
 const CACHE_SECONDS = 6 * 3600;
@@ -39,15 +39,46 @@ export const SUBJECTS = [
   "Geography",
 ];
 
-@Dependencies(PrismaService, AccountService)
+// a video in the lists of the app
+export type VideoCard = {
+  youtubeId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  duration: number;
+  views: number;
+  publishedAt: string;
+  categoryId: string;
+};
+
+// the parts of YouTube's answers that we read
+type Thumbnail = { url: string };
+type VideoItem = {
+  id: string;
+  snippet: {
+    title: string;
+    channelTitle: string;
+    publishedAt: string;
+    categoryId?: string;
+    thumbnails: { high?: Thumbnail; medium?: Thumbnail; default?: Thumbnail };
+  };
+  contentDetails: { duration: string };
+  statistics?: { viewCount?: string };
+};
+type SearchAnswer = {
+  items: { id: { videoId: string } }[];
+  nextPageToken?: string;
+};
+type SearchResult = { videos: VideoCard[]; nextPage: string | null };
+
 @Injectable()
 export class YoutubeService {
-  constructor(prisma, account) {
-    this.prisma = prisma;
-    this.account = account;
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly account: AccountService,
+  ) {}
 
-  async callApi(path, params) {
+  async callApi<T>(path: string, params: Record<string, string>): Promise<T> {
     if (!config.YOUTUBE_API_KEY) {
       throw new ServiceUnavailableException(
         "YouTube is not set up on this server",
@@ -61,11 +92,11 @@ export class YoutubeService {
     if (!response.ok) {
       throw new BadGatewayException("YouTube did not answer, please try again");
     }
-    return await response.json();
+    return (await response.json()) as T;
   }
 
   // a search costs 100 of the 10,000 daily quota units, so answers are cached in redis
-  async cached(name, load) {
+  async cached<T>(name: string, load: () => Promise<T>): Promise<T> {
     const key = "yt:" + createHash("sha256").update(name).digest("hex");
     const saved = await redis.get(key);
     if (saved) return JSON.parse(saved);
@@ -76,16 +107,16 @@ export class YoutubeService {
   }
 
   // length, views etc. for a list of ids
-  async details(ids) {
+  async details(ids: string[]) {
     if (ids.length === 0) return [];
-    const data = await this.callApi("videos", {
+    const data = await this.callApi<{ items: VideoItem[] }>("videos", {
       part: "snippet,contentDetails,statistics",
       id: ids.join(","),
     });
     return data.items.map((item) => this.toCard(item));
   }
 
-  toCard(item) {
+  toCard(item: VideoItem): VideoCard {
     const thumbs = item.snippet.thumbnails;
     let thumb = thumbs.high;
     if (thumb === undefined || thumb === null) thumb = thumbs.medium;
@@ -102,7 +133,7 @@ export class YoutubeService {
       youtubeId: item.id,
       title: decodeEntities(item.snippet.title),
       channel: item.snippet.channelTitle,
-      thumbnail: thumb.url,
+      thumbnail: thumb!.url,
       duration: parseDuration(item.contentDetails.duration),
       views,
       publishedAt: item.snippet.publishedAt,
@@ -110,7 +141,12 @@ export class YoutubeService {
     };
   }
 
-  async search(query, pageToken, count, language) {
+  async search(
+    query: string,
+    pageToken?: string,
+    count?: number,
+    language?: string,
+  ) {
     if (count === undefined) count = 24;
     if (language === undefined) language = "en";
     const page = pageToken || "";
@@ -120,8 +156,13 @@ export class YoutubeService {
     );
   }
 
-  async loadSearch(query, pageToken, count, language) {
-    const params = {
+  async loadSearch(
+    query: string,
+    pageToken: string | undefined,
+    count: number,
+    language: string,
+  ): Promise<SearchResult> {
+    const params: Record<string, string> = {
       part: "id",
       q: query,
       type: "video",
@@ -133,7 +174,7 @@ export class YoutubeService {
     };
     if (pageToken) params.pageToken = pageToken;
 
-    const data = await this.callApi("search", params);
+    const data = await this.callApi<SearchAnswer>("search", params);
     const ids = [];
     for (const item of data.items) {
       ids.push(item.id.videoId);
@@ -146,19 +187,19 @@ export class YoutubeService {
         lessons.push(video);
       }
     }
-    let nextPage = data.nextPageToken;
+    let nextPage: string | null | undefined = data.nextPageToken;
     if (nextPage === undefined || nextPage === null) nextPage = null;
     return { videos: lessons, nextPage };
   }
 
-  async videoInfo(youtubeId) {
+  async videoInfo(youtubeId: string) {
     const cards = await this.details([youtubeId]);
     if (cards.length === 0) return null;
     return cards[0];
   }
 
   // "Up next" on the watch page
-  async related(title, excludeId) {
+  async related(title: string, excludeId: string) {
     const result = await this.search(
       `${topicFromTitle(title)} lecture`,
       undefined,
@@ -168,7 +209,7 @@ export class YoutubeService {
   }
 
   // the home page: one chip gives one row, "all" gives a row per recommendation
-  async feed(userId, chip) {
+  async feed(userId: string | null, chip: string) {
     let profile = null;
     if (userId) profile = await this.account.getProfile(userId);
     let language = "en";
@@ -182,8 +223,8 @@ export class YoutubeService {
       return { sections: [{ title: chip, videos: result.videos }] };
     }
 
-    let watched = [];
-    let missed = [];
+    let watched: { video: Video }[] = [];
+    let missed: string[] = [];
     if (userId) {
       watched = await this.prisma.watchHistory.findMany({
         where: { userId },
@@ -216,7 +257,7 @@ export class YoutubeService {
     const results = await Promise.all(searches);
 
     // never show a video twice, and skip what the user already watched
-    const shown = [];
+    const shown: string[] = [];
     for (const item of watched) {
       if (item.video.youtubeId) shown.push(item.video.youtubeId);
     }
@@ -234,7 +275,7 @@ export class YoutubeService {
   }
 
   // topics the user answered wrongly in their last 10 quizzes
-  async getMissedTopics(userId) {
+  async getMissedTopics(userId: string) {
     const attempts = await this.prisma.quizAttempt.findMany({
       where: { userId },
       orderBy: { createdAt: "desc" },
@@ -246,7 +287,11 @@ export class YoutubeService {
     const simple = [];
     for (const a of attempts) {
       wanted.push({ videoId: a.videoId, part: a.part });
-      simple.push({ videoId: a.videoId, part: a.part, answers: a.answers });
+      simple.push({
+        videoId: a.videoId,
+        part: a.part,
+        answers: a.answers as Record<string, number>,
+      });
     }
     const questions = await this.prisma.question.findMany({
       where: { OR: wanted },

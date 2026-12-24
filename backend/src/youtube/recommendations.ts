@@ -1,7 +1,28 @@
 import { LEVEL_WORDS } from "../account/profile.js";
 import { topicFromTitle } from "./youtube-utils.js";
+import type { AcademicProfile } from "../account/profile.js";
 
-const LEVEL_TITLES = {
+type AttemptInfo = {
+  videoId: string;
+  part: number;
+  answers: Record<string, number>;
+};
+type QuestionInfo = {
+  id: number;
+  videoId: string;
+  part: number;
+  topic: string;
+  correctIndex: number;
+};
+
+type FeedInput = {
+  watchedTitles: string[]; // newest first
+  profile: AcademicProfile | null;
+  missed: string[]; // from missedTopics
+  day: number; // days since 1970, for rotate
+};
+
+const LEVEL_TITLES: Record<AcademicProfile["level"], string> = {
   school: "school students",
   "high-school": "class 11 and 12",
   undergraduate: "university students",
@@ -11,8 +32,11 @@ const LEVEL_TITLES = {
 };
 
 // topics answered wrongly, with how often: [{ name, count }], most missed first
-export function countMissedTopics(attempts, questions) {
-  const misses = {};
+export function countMissedTopics(
+  attempts: AttemptInfo[],
+  questions: QuestionInfo[],
+) {
+  const misses: Record<string, { name: string; count: number }> = {};
   for (const attempt of attempts) {
     for (const q of questions) {
       if (q.videoId !== attempt.videoId || q.part !== attempt.part) continue;
@@ -33,7 +57,10 @@ export function countMissedTopics(attempts, questions) {
 }
 
 // topic names the learner got wrong, most missed first
-export function missedTopics(attempts, questions) {
+export function missedTopics(
+  attempts: AttemptInfo[],
+  questions: QuestionInfo[],
+) {
   const list = countMissedTopics(attempts, questions);
   const names = [];
   for (const item of list) {
@@ -43,7 +70,7 @@ export function missedTopics(attempts, questions) {
 }
 
 // takes `count` items, starting at a different item each day
-export function rotate(items, count, day) {
+export function rotate<T>(items: T[], count: number, day: number) {
   if (items.length <= count) return items;
   const start = day % items.length;
   const result = [];
@@ -54,7 +81,7 @@ export function rotate(items, count, day) {
 }
 
 // the rows of the "All" home page, each one is a YouTube search
-export function planFeed(input) {
+export function planFeed(input: FeedInput) {
   const watchedTitles = input.watchedTitles;
   const profile = input.profile;
   const missed = input.missed;
@@ -64,7 +91,7 @@ export function planFeed(input) {
   if (profile) level = LEVEL_WORDS[profile.level];
   const rows = [];
 
-  const interests = [];
+  const interests: string[] = [];
   for (const title of watchedTitles) {
     const interest = topicFromTitle(title);
     if (!interests.includes(interest)) interests.push(interest);
@@ -94,7 +121,7 @@ export function planFeed(input) {
 
   let practice = missed[0];
   if (practice === undefined || practice === null) {
-    let weakTopics = [];
+    let weakTopics: string[] = [];
     if (profile && profile.weakTopics) weakTopics = profile.weakTopics;
     practice = rotate(weakTopics, 1, day)[0];
   }

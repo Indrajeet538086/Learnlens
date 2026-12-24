@@ -1,6 +1,7 @@
 import { missedTopics, planFeed, rotate } from "./recommendations.js";
+import type { AcademicProfile } from "../account/profile.js";
 
-const profile = {
+const profile: AcademicProfile = {
   level: "undergraduate",
   field: "Computer Science",
   subjects: ["Data Structures", "Algorithms", "Databases"],

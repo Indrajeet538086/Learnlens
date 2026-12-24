@@ -1,13 +1,13 @@
 // YouTube categories that hold lessons: 27 = Education, 28 = Science & Technology
-export const ACADEMIC_CATEGORIES = ["27", "28"];
+const ACADEMIC_CATEGORIES = ["27", "28"];
 
-export function isAcademic(categoryId) {
+export function isAcademic(categoryId?: string | null) {
   if (categoryId === undefined || categoryId === null) categoryId = "";
   return ACADEMIC_CATEGORIES.includes(categoryId);
 }
 
 // accepts a plain id or a normal YouTube link (watch, youtu.be, shorts, embed, live)
-export function findVideoId(text) {
+export function findVideoId(text: string) {
   const value = text.trim();
   if (/^[A-Za-z0-9_-]{11}$/.test(value)) return value;
 
@@ -19,7 +19,7 @@ export function findVideoId(text) {
 }
 
 // YouTube durations look like "PT1H2M30S"
-export function parseDuration(text) {
+export function parseDuration(text?: string | null) {
   if (text === undefined || text === null) text = "";
   const match = text.match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
   if (!match) return 0;
@@ -31,7 +31,7 @@ export function parseDuration(text) {
 }
 
 // titles come with codes like "&amp;" or "&#39;"
-export function decodeEntities(text) {
+export function decodeEntities(text: string) {
   return text
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
@@ -41,7 +41,7 @@ export function decodeEntities(text) {
 }
 
 // short search phrase from a long title, uses the longest piece
-export function topicFromTitle(title) {
+export function topicFromTitle(title: string) {
   const pieces = title.split(/[|\-–:]/);
   for (let i = 0; i < pieces.length; i++) {
     pieces[i] = pieces[i].trim();
