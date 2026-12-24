@@ -1,4 +1,4 @@
-# step 1: install packages, build the code
+# step 1: install packages, build the TypeScript code
 FROM node:24-slim AS build
 # openssl lets Prisma pick the right migration engine for this system
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
@@ -6,7 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN npx prisma generate && npm run build
 
 # for the tests only (docker build --target test): all dev tools plus ffmpeg
 FROM build AS test
@@ -20,9 +20,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg openssl 
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=build /app/package.json /app/package-lock.json /app/prisma.config.js ./
+COPY --from=build /app/package.json /app/package-lock.json /app/prisma.config.ts ./
 COPY --from=build /app/node_modules ./node_modules
-# drop the development tools (build tools, tests...) from the production image
+# drop the development tools (TypeScript, tests...) from the production image
 RUN npm prune --omit=dev && npm cache clean --force
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/dist ./dist

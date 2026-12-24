@@ -4,14 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm run prisma:generate && swc src -d dist --extensions .js --ignore \"**/*.spec.js\" --strip-leading-paths --config-file .swcrc",
+    "build": "nest build",
     "start": "node dist/main.js",
     "start:worker": "node dist/worker.js",
-    "dev": "npm run build && node --watch dist/main.js",
+    "dev": "nest start --watch",
     "test": "vitest run",
-    "prisma:generate": "node scripts/generate-prisma.mjs",
-    "prisma:migrate": "prisma migrate deploy",
-    "dev:build": "swc src -d dist --extensions .js --ignore \"**/*.spec.js\" --strip-leading-paths --config-file .swcrc --watch"
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1185.0",
@@ -43,9 +42,13 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@nestjs/cli": "12.0.15",
+    "@nestjs/schematics": "12.0.17",
     "@nestjs/testing": "12.6.3",
-    "@swc/cli": "0.8.2",
-    "@swc/core": "1.16.30",
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "typescript": "^6.0.2",
     "vite": "^8.0.0",
     "vitest": "^4.1.2"
   }

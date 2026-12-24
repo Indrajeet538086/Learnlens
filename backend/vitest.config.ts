@@ -1,13 +1,10 @@
 import { defineConfig } from "vitest/config";
 
-import { decorators } from "./vitest.swc.js";
-
 export default defineConfig({
-  plugins: [decorators()],
   test: {
     globals: true,
     root: "./",
-    include: ["**/*.spec.js"],
+    include: ["**/*.spec.ts"],
     exclude: ["node_modules", "dist"],
     // values the code reads when it is imported
     env: {
