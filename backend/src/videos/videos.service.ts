@@ -12,7 +12,6 @@ import {
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
-  Dependencies,
 } from "@nestjs/common";
 
 import { AccountService } from "../account/account.service.js";
@@ -23,39 +22,33 @@ import { config } from "../config.js";
 import { ProcessingService } from "../processing/processing.service.js";
 import { findVideoId, isAcademic } from "../youtube/youtube-utils.js";
 import { YoutubeService } from "../youtube/youtube.service.js";
+import type { MultipartFile } from "@fastify/multipart";
 
-const VIDEO_TYPES = {
+const VIDEO_TYPES: Record<string, string> = {
   ".mp4": "video/mp4",
   ".webm": "video/webm",
   ".mov": "video/quicktime",
 };
 
 // mp4/mov files have "ftyp" at byte 4, webm files start with 1A 45 DF A3
-export function looksLikeVideo(firstBytes) {
+export function looksLikeVideo(firstBytes: Buffer) {
   const isMp4 = firstBytes.subarray(4, 8).toString("latin1") === "ftyp";
   const isWebm = firstBytes.subarray(0, 4).toString("hex") === "1a45dfa3";
   return isMp4 || isWebm;
 }
 
-@Dependencies(
-  PrismaService,
-  StorageService,
-  ProcessingService,
-  YoutubeService,
-  AccountService,
-)
 @Injectable()
 export class VideosService {
-  constructor(prisma, storage, processing, youtube, account) {
-    this.prisma = prisma;
-    this.storage = storage;
-    this.processing = processing;
-    this.youtube = youtube;
-    this.account = account;
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+    private readonly processing: ProcessingService,
+    private readonly youtube: YoutubeService,
+    private readonly account: AccountService,
+  ) {}
 
   // only videos in the user's own library can be opened
-  async getUserVideo(userId, videoId) {
+  async getUserVideo(userId: string, videoId: string) {
     const item = await this.prisma.libraryItem.findUnique({
       where: { userId_videoId: { userId, videoId } },
       include: { video: true },
@@ -64,7 +57,7 @@ export class VideosService {
     return item;
   }
 
-  async addToLibrary(userId, videoId) {
+  async addToLibrary(userId: string, videoId: string) {
     await this.prisma.libraryItem.upsert({
       where: { userId_videoId: { userId, videoId } },
       create: { userId, videoId },
@@ -72,7 +65,7 @@ export class VideosService {
     });
   }
 
-  async library(userId) {
+  async library(userId: string) {
     const items = await this.prisma.libraryItem.findMany({
       where: { userId },
       orderBy: { updatedAt: "desc" },
@@ -83,7 +76,7 @@ export class VideosService {
       where: { userId },
       _count: true,
     });
-    const quizCounts = {};
+    const quizCounts: Record<string, number> = {};
     for (const a of attempts) {
       quizCounts[a.videoId] = a._count;
     }
@@ -111,7 +104,7 @@ export class VideosService {
     });
   }
 
-  async saveUpload(userId, file) {
+  async saveUpload(userId: string, file: MultipartFile | undefined) {
     const since = new Date(Date.now() - 86_400_000);
     const count = await this.prisma.video.count({
       where: { ownerId: userId, createdAt: { gte: since } },
@@ -146,7 +139,7 @@ export class VideosService {
       );
 
     let title = "";
-    const field = file.fields.title;
+    const field = file.fields.title as { value?: unknown } | undefined;
     if (field && field.value !== undefined && field.value !== null) {
       title = String(field.value).trim().slice(0, 300);
     }
@@ -187,7 +180,7 @@ export class VideosService {
       } catch (error) {
         try {
           await this.prisma.video.delete({ where: { id: video.id } });
-        } catch (deleteError) {
+        } catch {
           // ignore
         }
         throw error;
@@ -197,7 +190,7 @@ export class VideosService {
     }
   }
 
-  async addYoutube(userId, url) {
+  async addYoutube(userId: string, url: string) {
     const youtubeId = findVideoId(url);
     if (!youtubeId)
       throw new BadRequestException("This is not a valid YouTube link");
@@ -235,7 +228,7 @@ export class VideosService {
         });
       } catch (error) {
         // P2002 means someone added it at the same time
-        if (error.code !== "P2002") throw error;
+        if ((error as { code?: string }).code !== "P2002") throw error;
         const other = await this.prisma.video.findUnique({
           where: { youtubeId },
         });
@@ -256,7 +249,7 @@ export class VideosService {
     return { id: video.id };
   }
 
-  async details(userId, videoId, ip) {
+  async details(userId: string, videoId: string, ip: string) {
     const item = await this.getUserVideo(userId, videoId);
     const video = item.video;
     const notes = item.notes;
@@ -347,7 +340,12 @@ export class VideosService {
     };
   }
 
-  async saveProgress(userId, videoId, position, ip) {
+  async saveProgress(
+    userId: string,
+    videoId: string,
+    position: number,
+    ip: string,
+  ) {
     const item = await this.getUserVideo(userId, videoId);
     const video = item.video;
     await this.prisma.libraryItem.update({
@@ -367,7 +365,7 @@ export class VideosService {
     return { ok: true };
   }
 
-  async saveNotes(userId, videoId, notes) {
+  async saveNotes(userId: string, videoId: string, notes: string) {
     await this.getUserVideo(userId, videoId);
     await this.prisma.libraryItem.update({
       where: { userId_videoId: { userId, videoId } },
@@ -376,13 +374,13 @@ export class VideosService {
     return { ok: true };
   }
 
-  async retryPart(userId, videoId, number, ip) {
+  async retryPart(userId: string, videoId: string, number: number, ip: string) {
     await this.getUserVideo(userId, videoId);
     await this.processing.retryPart(videoId, number, userId, ip);
     return { ok: true };
   }
 
-  async remove(userId, videoId) {
+  async remove(userId: string, videoId: string) {
     const item = await this.getUserVideo(userId, videoId);
     const video = item.video;
     if (video.ownerId === userId) {

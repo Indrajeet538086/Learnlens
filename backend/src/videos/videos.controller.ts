@@ -9,8 +9,6 @@ import {
   Post,
   Put,
   Req,
-  Dependencies,
-  Bind,
 } from "@nestjs/common";
 import { CurrentUser } from "@nestjs/authentication";
 import { Throttle } from "@nestjs/throttler";
@@ -23,78 +21,80 @@ import {
   youtubeSchema,
 } from "./videos.schemas.js";
 import { VideosService } from "./videos.service.js";
+import type { FastifyRequest } from "fastify";
+import type { AppUser } from "../auth/auth.types.js";
+import type { NotesBody, ProgressBody, YoutubeBody } from "./videos.schemas.js";
 
-@Dependencies(VideosService)
 @Controller("videos")
 export class VideosController {
-  constructor(videos) {
-    this.videos = videos;
-  }
+  constructor(private readonly videos: VideosService) {}
 
-  @Bind(CurrentUser())
   @Get()
-  library(user) {
+  library(@CurrentUser() user: AppUser) {
     return this.videos.library(user.id);
   }
 
   // multipart form: the "title" field first, then the "file" field
-  @Bind(CurrentUser(), Req())
   @Post("upload")
   @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
-  async upload(user, request) {
+  async upload(@CurrentUser() user: AppUser, @Req() request: FastifyRequest) {
     return this.videos.saveUpload(user.id, await request.file());
   }
 
-  @Bind(CurrentUser(), Body({ schema: youtubeSchema }))
   @Post("youtube")
   @HttpCode(200)
   @Throttle({ default: { limit: 60, ttl: 3_600_000 } })
-  addYoutube(user, body) {
+  addYoutube(
+    @CurrentUser() user: AppUser,
+    @Body({ schema: youtubeSchema }) body: YoutubeBody,
+  ) {
     return this.videos.addYoutube(user.id, body.url);
   }
 
-  @Bind(CurrentUser(), Param("id", { schema: videoIdSchema }), Ip())
   @Get(":id")
-  details(user, id, ip) {
+  details(
+    @CurrentUser() user: AppUser,
+    @Param("id", { schema: videoIdSchema }) id: string,
+    @Ip() ip: string,
+  ) {
     return this.videos.details(user.id, id, ip);
   }
 
-  @Bind(
-    CurrentUser(),
-    Param("id", { schema: videoIdSchema }),
-    Body({ schema: progressSchema }),
-    Ip(),
-  )
   @Put(":id/progress")
-  progress(user, id, body, ip) {
+  progress(
+    @CurrentUser() user: AppUser,
+    @Param("id", { schema: videoIdSchema }) id: string,
+    @Body({ schema: progressSchema }) body: ProgressBody,
+    @Ip() ip: string,
+  ) {
     return this.videos.saveProgress(user.id, id, body.position, ip);
   }
 
-  @Bind(
-    CurrentUser(),
-    Param("id", { schema: videoIdSchema }),
-    Body({ schema: notesSchema }),
-  )
   @Put(":id/notes")
-  notes(user, id, body) {
+  notes(
+    @CurrentUser() user: AppUser,
+    @Param("id", { schema: videoIdSchema }) id: string,
+    @Body({ schema: notesSchema }) body: NotesBody,
+  ) {
     return this.videos.saveNotes(user.id, id, body.notes);
   }
 
-  @Bind(
-    CurrentUser(),
-    Param("id", { schema: videoIdSchema }),
-    Param("part", { schema: partNumberSchema }),
-    Ip(),
-  )
   @Post(":id/parts/:part/retry")
   @HttpCode(200)
-  retry(user, id, part, ip) {
+  retry(
+    @CurrentUser() user: AppUser,
+    @Param("id", { schema: videoIdSchema }) id: string,
+    @Param("part", { schema: partNumberSchema }) part: number,
+    @Ip() ip: string,
+  ) {
     return this.videos.retryPart(user.id, id, part, ip);
   }
 
-  @Bind(CurrentUser(), Param("id", { schema: videoIdSchema }))
   @Delete(":id")
-  remove(user, id) {
+  remove(
+    @CurrentUser() user: AppUser,
+    @Param("id", { schema: videoIdSchema }) id: string,
+  ) {
     return this.videos.remove(user.id, id);
   }
 }
