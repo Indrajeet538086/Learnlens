@@ -14,7 +14,7 @@ import { api, ApiError } from "./api";
 import { useIdleLogout } from "./idle";
 import { announce, listenForChanges } from "./session";
 
-export const DEFAULT_SETTINGS = {
+const DEFAULT_SETTINGS = {
   theme: "system",
   captions: false,
   playbackSpeed: 1,
@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS = {
 };
 
 // saved in localStorage too so the layout script can read it before load
-export function applyTheme(theme) {
+function applyTheme(theme) {
   localStorage.setItem("theme", theme);
   let dark = false;
   if (theme === "dark") {
